@@ -9,3 +9,8 @@ __pycache__/
 *.png
 *.jpg
 *.jpeg
+
+.venv/
+build/
+dist/
+Image-Color-Extractor-macos-arm64.zip*

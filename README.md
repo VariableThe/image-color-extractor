@@ -9,6 +9,26 @@ A desktop GUI utility written in Python that allows you to extract specific colo
 - **Customizable Tolerance**: Set Euclidean color distance tolerance (0-255) to capture exact shades or broad color ranges.
 - **Transparent Output**: Automatically masks out unselected background pixels to transparent RGBA and saves directly to PNG.
 
+## macOS app
+
+For Apple silicon Macs running macOS 15 or later, download
+`Image-Color-Extractor-macos-arm64.zip` and its `.sha256` file from
+[Releases](https://github.com/VariableThe/image-color-extractor/releases).
+In the download folder, run
+`shasum -a 256 -c Image-Color-Extractor-macos-arm64.zip.sha256` before unzipping.
+Move **Image Color Extractor.app** to Applications and launch it to select an image.
+The app includes Python, Tk, Pillow and NumPy.
+
+The bundle is ad-hoc signed, not Developer ID signed or notarized. Gatekeeper may
+prevent it from opening. The source instructions below are an alternative.
+
+### Release checks
+
+Pull requests to `main` and manual runs build and test the ZIP without publishing.
+Pushing a `vMAJOR.MINOR.PATCH` tag also creates a GitHub release after those checks
+pass. The [workflow](.github/workflows/macos.yml) lists the pinned build packages.
+The smoke test starts Tk and verifies a synthetic PNG cutout without interactive dialogs.
+
 ## 🛠 Prerequisites
 
 Make sure you have Python 3 installed along with `tkinter` (included with standard Python installations on macOS and Windows).
