@@ -1,58 +1,85 @@
-from tkinter import Tk, colorchooser, filedialog, simpledialog
+import sys
+from io import BytesIO
+from tkinter import Tk, colorchooser, filedialog, messagebox, simpledialog
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageColor
 
-root = Tk()
-root.withdraw()
 
-image_path = filedialog.askopenfilename(
-    title="Select an image",
-    filetypes=[("Image Files", "*.png *.jpg *.jpeg *.bmp *.webp")],
-)
+def extract_color(image_path, hex_color, tolerance):
+    """Keep the original RGBA pixels inside the inclusive RGB distance limit."""
+    with Image.open(image_path) as image:
+        pixels = np.array(image.convert("RGBA"))
 
-if not image_path:
-    print("No image selected.")
-    exit()
+    # A single squared channel difference can exceed int16.
+    target = np.array(ImageColor.getrgb(hex_color), dtype=np.int32)
+    delta = pixels[:, :, :3] - target
+    squared_distance = np.einsum("ijk,ijk->ij", delta, delta)
+    pixels[squared_distance > tolerance**2] = 0
+    return Image.fromarray(pixels)
 
-hex_color = colorchooser.askcolor(title="Pick a color")[1]
 
-if not hex_color:
-    print("No color selected.")
-    exit()
+def run_dialogs():
+    image_path = filedialog.askopenfilename(
+        title="Select an image",
+        filetypes=[("Image Files", ("*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp"))],
+    )
+    if not image_path:
+        print("No image selected.")
+        return
 
-tolerance = simpledialog.askinteger(
-    "Tolerance", "Enter tolerance (0-255):", initialvalue=30, minvalue=0, maxvalue=255
-)
+    hex_color = colorchooser.askcolor(title="Pick a color")[1]
+    if not hex_color:
+        print("No color selected.")
+        return
 
-if tolerance is None:
-    print("No tolerance selected.")
-    exit()
+    tolerance = simpledialog.askinteger(
+        "Tolerance", "Enter tolerance (0-255):", initialvalue=30, minvalue=0, maxvalue=255
+    )
+    if tolerance is None:
+        print("No tolerance selected.")
+        return
 
-img = Image.open(image_path).convert("RGBA")
-arr = np.array(img)
+    try:
+        output = extract_color(image_path, hex_color, tolerance)
+        save_path = filedialog.asksaveasfilename(
+            title="Save extracted image", defaultextension=".png", filetypes=[("PNG", "*.png")]
+        )
+        if save_path:
+            output.save(save_path, format="PNG")
+            print(f"Saved to {save_path}")
+        else:
+            print("Save cancelled.")
+    except (OSError, ValueError, Image.DecompressionBombError) as error:
+        messagebox.showerror("Image Color Extractor", str(error))
 
-target = np.array(
-    [int(hex_color[1:3], 16), int(hex_color[3:5], 16), int(hex_color[5:7], 16)]
-)
 
-rgb = arr[:, :, :3]
+def smoke_test():
+    """Exercise the frozen app's image codecs and masking without opening dialogs."""
+    source = BytesIO()
+    image = Image.new("RGBA", (3, 1))
+    image.putdata([(255, 0, 0, 128), (252, 4, 0, 67), (0, 255, 255, 255)])
+    image.save(source, format="PNG")
+    output = BytesIO()
+    extract_color(source, "#ff0000", 5).save(output, format="PNG")
+    with Image.open(output) as result:
+        expected = [(255, 0, 0, 128), (252, 4, 0, 67), (0, 0, 0, 0)]
+        if result.mode != "RGBA" or [result.getpixel((x, 0)) for x in range(3)] != expected:
+            raise RuntimeError("Unexpected color mask")
 
-distance = np.linalg.norm(rgb.astype(np.int16) - target, axis=2)
 
-mask = distance <= tolerance
+def main():
+    root = Tk()
+    root.withdraw()
+    try:
+        if sys.argv[1:] == ["--smoke-test"]:
+            root.update_idletasks()
+            smoke_test()
+        else:
+            run_dialogs()
+    finally:
+        root.destroy()
 
-result = np.zeros_like(arr)
-result[mask] = arr[mask]
 
-output = Image.fromarray(result)
-
-save_path = filedialog.asksaveasfilename(
-    title="Save extracted image", defaultextension=".png", filetypes=[("PNG", "*.png")]
-)
-
-if save_path:
-    output.save(save_path)
-    print(f"Saved to {save_path}")
-else:
-    print("Save cancelled.")
+if __name__ == "__main__":
+    main()
