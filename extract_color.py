@@ -3,13 +3,19 @@ from io import BytesIO
 from tkinter import Tk, colorchooser, filedialog, messagebox, simpledialog
 
 import numpy as np
-from PIL import Image, ImageColor
+from PIL import Image, ImageColor, ImageOps
 
 
 def extract_color(image_path, hex_color, tolerance):
     """Keep the original RGBA pixels inside the inclusive RGB distance limit."""
     with Image.open(image_path) as image:
-        pixels = np.array(image.convert("RGBA"))
+        image.load()  # Decode errors are raised here, outside the fallback below.
+        try:
+            # Camera photos often store their rotation as EXIF metadata; keep the cutout upright.
+            upright = ImageOps.exif_transpose(image)
+        except Exception:  # Pillow raises several error types on malformed EXIF.
+            upright = image  # Keep the stored orientation, as before.
+        pixels = np.array(upright.convert("RGBA"))
 
     # A single squared channel difference can exceed int16.
     target = np.array(ImageColor.getrgb(hex_color), dtype=np.int32)
