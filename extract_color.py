@@ -6,10 +6,33 @@ import numpy as np
 from PIL import Image, ImageColor
 
 
+_ORIENTATION_TRANSFORMS = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
+
+
+def _upright(image):
+    # Only the pixels survive masking. Rewriting unrelated, damaged EXIF fields
+    # can fail even when the orientation itself is readable.
+    try:
+        orientation = image.getexif().get(0x0112)
+        transform = _ORIENTATION_TRANSFORMS.get(orientation)
+    except Exception:  # Pillow raises several error types on malformed EXIF.
+        return image
+    return image if transform is None else image.transpose(transform)
+
+
 def extract_color(image_path, hex_color, tolerance):
     """Keep the original RGBA pixels inside the inclusive RGB distance limit."""
     with Image.open(image_path) as image:
-        pixels = np.array(image.convert("RGBA"))
+        image.load()  # Pixel decode errors must still reach the caller.
+        pixels = np.array(_upright(image).convert("RGBA"))
 
     # A single squared channel difference can exceed int16.
     target = np.array(ImageColor.getrgb(hex_color), dtype=np.int32)

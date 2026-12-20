@@ -1,3 +1,4 @@
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,6 +38,55 @@ class ExtractorTests(unittest.TestCase):
             result = app.extract_color(source, "#000000", 255)
             self.assertEqual(result.getpixel((0, 0)), (255, 0, 0, 255))
             self.assertEqual(result.getpixel((1, 0)), (0, 0, 0, 0))
+
+    def test_photo_orientation_is_applied(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "test photo.jpg"
+            image = Image.new("RGB", (16, 8), (0, 0, 255))
+            image.paste((255, 0, 0), (0, 0, 8, 8))
+            exif = Image.Exif()
+            exif[0x0112] = 6  # Orientation: viewers show it rotated 90 degrees clockwise.
+            image.save(source, exif=exif, quality=100, subsampling=0)
+            result = app.extract_color(source, "#ff0000", 30)
+            self.assertEqual(result.size, (8, 16))
+            self.assertEqual(result.getpixel((4, 4))[3], 255)
+            self.assertEqual(result.getpixel((4, 12)), (0, 0, 0, 0))
+
+    def test_all_orientation_tags_match_the_displayed_pixels(self):
+        # Asymmetric rows make reflections and rotations distinguishable.
+        image = Image.new("L", (3, 2))
+        image.putdata([1, 2, 3, 4, 5, 6])
+        expected = ("123456", "321654", "654321", "456123",
+                    "142536", "415263", "635241", "362514")
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "oriented.png"
+            for orientation, order in enumerate(expected, 1):
+                with self.subTest(orientation=orientation):
+                    exif = Image.Exif()
+                    exif[0x0112] = orientation
+                    image.save(source, exif=exif)
+                    result = app.extract_color(source, "#000000", 20)
+                    self.assertEqual(result.size, (3, 2) if orientation < 5 else (2, 3))
+                    self.assertEqual(result.getchannel("R").tobytes(), bytes(map(int, order)))
+
+    def test_only_unreadable_orientation_falls_back_to_stored_pixels(self):
+        rewrite_fails = (  # Orientation 6, plus a Make tag stored as a rational.
+            b"MM\x00*" + struct.pack(">IH", 8, 2)
+            + struct.pack(">HHII", 0x010F, 5, 1, 38)
+            + struct.pack(">HHIHHI", 0x0112, 3, 1, 6, 0, 0)
+            + struct.pack(">II", 1, 2)
+        )
+        for exif, size in (
+            (b"not a TIFF header", (2, 1)),
+            (b"MM\x00*", (2, 1)),
+            (rewrite_fails, (1, 2)),  # Orientation is readable despite the broken Make tag.
+        ):
+            with self.subTest(exif=exif), tempfile.TemporaryDirectory() as folder:
+                source = Path(folder) / "test.png"
+                Image.new("RGB", (2, 1), (255, 0, 0)).save(source, exif=exif)
+                result = app.extract_color(source, "#ff0000", 0)
+                self.assertEqual(result.size, size)
+                self.assertEqual(result.getpixel((0, 0)), (255, 0, 0, 255))
 
     def test_cancel_does_not_read_an_image(self):
         with (
