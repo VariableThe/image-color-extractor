@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PIL import Image
+from PIL import Image, ImageCms
 
 import extract_color as app
 
@@ -47,6 +47,18 @@ class ExtractorTests(unittest.TestCase):
             app.run_dialogs()
             color.assert_not_called()
             extract.assert_not_called()
+
+    def test_rgb_color_profile_is_kept(self):
+        rgb_profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        gray_profile = bytes(16) + b"GRAY" + bytes(108)  # Header of a grayscale profile.
+        for mode, profile, expected in (("RGB", rgb_profile, rgb_profile), ("L", gray_profile, None)):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                source = Path(folder) / "test.png"
+                destination = Path(folder) / "test cutout.png"
+                Image.new(mode, (2, 1)).save(source, icc_profile=profile)
+                app.extract_color(source, "#000000", 0).save(destination, format="PNG")
+                with Image.open(destination) as result:
+                    self.assertEqual(result.info.get("icc_profile"), expected)
 
 
 if __name__ == "__main__":

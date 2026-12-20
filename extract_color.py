@@ -16,7 +16,12 @@ def extract_color(image_path, hex_color, tolerance):
     delta = pixels[:, :, :3] - target
     squared_distance = np.einsum("ijk,ijk->ij", delta, delta)
     pixels[squared_distance > tolerance**2] = 0
-    return Image.fromarray(pixels)
+    cutout = Image.fromarray(pixels)
+    # Kept pixels are unchanged, so an RGB color profile still describes them.
+    profile = image.info.get("icc_profile")
+    if profile and profile[16:20] == b"RGB ":  # ICC header field: data color space
+        cutout.info["icc_profile"] = profile
+    return cutout
 
 
 def run_dialogs():
